@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Packet Logs</title>
+    <link rel="stylesheet" href="css/styles.css">
+</head>
+
+<body>
+
+    <div class="layout">
+
+        <!-- SIDEBAR -->
+        <aside class="sidebar">
+            <h2>NTD</h2>
+            <ul>
+                <li onclick="window.location.href='index.html'">Dashboard</li>
+                <li onclick="window.location.href='packets.html'">Packet Logs</li>
+                <li onclick="window.location.href='alerts.html'">Alerts</li>
+                <li onclick="window.location.href='map.html'">Threat Map</li>
+            </ul>
+        </aside>
+
+        <!-- MAIN -->
+        <main class="main">
+
+            <!-- HEADER -->
+            <header class="header">
+                <h1>📊 Packet Logs</h1>
+                <span class="status">● MONITORING</span>
+            </header>
+
+            <!-- FILTER BAR -->
+            <div class="filter-bar">
+                <input type="text" id="searchInput" placeholder="Search IP / Protocol...">
+
+                <select id="filterStatus">
+                <option value="all">All</option>
+                <option value="normal">Normal</option>
+                <option value="suspicious">Suspicious</option>
+            </select>
+            </div>
+
+            <!-- TABLE CARD -->
+            <div class="card">
+
+                <table class="packet-table">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Time</th>
+                            <th>Source IP</th>
+                            <th>Destination IP</th>
+                            <th>Protocol</th>
+                            <th>Size</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+
+                    <tbody id="packetLogsTable">
+                        <!-- DATA WILL COME HERE -->
+                    </tbody>
+                </table>
+
+            </div>
+
+        </main>
+
+    </div>
+
+    <script src="js/packets.js"></script>
+
+</body>
+
+</html>

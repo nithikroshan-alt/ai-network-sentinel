@@ -1,0 +1,31 @@
+/* =========================
+   RESET + BASE
+========================= */
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+
+/* =========================
+   ROOT APP CONTAINER
+========================= */
+
+#root {
+    width: 100%;
+    min-height: 100vh;
+}
+
+
+/* =========================
+   BODY BASE
+========================= */
+
+body {
+    font-family: "Inter", "Segoe UI", sans-serif;
+    background: #020617;
+    color: white;
+    overflow-x: hidden;
+}
