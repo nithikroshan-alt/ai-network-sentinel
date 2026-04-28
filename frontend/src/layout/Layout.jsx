@@ -1,10 +1,13 @@
-import Sidebar from "../components/Sidebar";
+import { Outlet } from 'react-router-dom';
+import Sidebar from '../components/Sidebar';
 
-export default function Layout({ children }) {
+export default function Layout() {
   return (
     <div className="app">
       <Sidebar />
-      <div className="main">{children}</div>
+      <div className="main">
+        <Outlet />
+      </div>
     </div>
   );
 }

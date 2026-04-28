@@ -1,138 +1,189 @@
-import { useEffect, useState } from "react";
-import world from "../data/world.json";
+import { useEffect, useRef } from 'react';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 
-export default function Map() {
-  const [connections, setConnections] = useState([]);
+const WORLD_GEOJSON_URL = "https://raw.githubusercontent.com/datasets/geo-countries/master/data/countries.geojson";
 
-  // 🌍 HOTSPOTS
-  const hotspots = [
-    { lat: 37.77, lng: -122.41 }, // USA
-    { lat: 28.61, lng: 77.2 },    // India
-    { lat: 51.5, lng: -0.12 },    // UK
-    { lat: 35.68, lng: 139.69 },  // Japan
-    { lat: 48.85, lng: 2.35 },    // France
-    { lat: -33.86, lng: 151.2 },  // Australia
-  ];
+// Hub Location: Central Defense Perimeter (Dashboard Location)
+const HUB_COORDS = [20.59, 78.96]; // India (Center point for visual flow)
 
-  // 🔥 GENERATE CONNECTION
-  const generateConnection = () => {
-    const from = hotspots[Math.floor(Math.random() * hotspots.length)];
-    const to = hotspots[Math.floor(Math.random() * hotspots.length)];
+const COUNTRY_COORDS = {
+  'United Kingdom': [55.37, -3.43],
+  'United States': [37.09, -95.71],
+  'China': [35.86, 104.19],
+  'Russia': [61.52, 105.31],
+  'Germany': [51.16, 10.45],
+  'France': [46.22, 2.21],
+  'Japan': [36.20, 138.25],
+  'India': [20.59, 78.96],
+  'Brazil': [-14.23, -51.92],
+  'Australia': [-25.27, 133.77],
+  'Canada': [56.13, -106.34],
+};
 
-    return {
-      from,
-      to,
-      type: ["normal", "suspicious", "alert"][
-        Math.floor(Math.random() * 3)
-      ],
-      id: Math.random(),
-    };
-  };
+export default function Map({ packets = [] }) {
+  const containerRef = useRef(null);
+  const mapRef = useRef(null);
+  const vectorsRef = useRef(null);
+  const markersRef = useRef(null);
 
-  // ⚡ LIVE ATTACK FLOW
   useEffect(() => {
-    const interval = setInterval(() => {
-      setConnections((prev) => [
-        generateConnection(),
-        ...prev.slice(0, 8),
-      ]);
-    }, 1500);
+    if (mapRef.current || !containerRef.current) return;
 
-    return () => clearInterval(interval);
+    const map = L.map(containerRef.current, {
+      center: [20, 0],
+      zoom: 1.6,
+      zoomControl: false,
+      attributionControl: false,
+      scrollWheelZoom: false,
+      dragging: true,
+    });
+
+    let isMounted = true;
+    fetch(WORLD_GEOJSON_URL)
+      .then(res => res.json())
+      .then(data => {
+        if (isMounted && mapRef.current) {
+          L.geoJSON(data, {
+            style: {
+              fillColor: 'var(--cyan)',
+              weight: 0.8,
+              color: 'var(--cyan)',
+              opacity: 0.1,
+              fillOpacity: 0.03,
+            }
+          }).addTo(mapRef.current);
+        }
+      });
+
+    vectorsRef.current = L.layerGroup().addTo(map);
+    markersRef.current = L.layerGroup().addTo(map);
+    mapRef.current = map;
+    
+    setTimeout(() => { if (isMounted && map) map.invalidateSize(); }, 200);
+
+    return () => {
+      isMounted = false;
+      map.remove();
+      mapRef.current = null;
+    };
   }, []);
 
-  // 📍 PROJECTION
-  const project = ([lng, lat]) => {
-    const x = ((lng + 180) / 360) * 800;
-    const y = ((90 - lat) / 180) * 350;
-    return [x, y];
-  };
+  useEffect(() => {
+    if (!vectorsRef.current || !mapRef.current) return;
+    vectorsRef.current.clearLayers();
+    markersRef.current.clearLayers();
 
-  // 🌍 COUNTRY PATH
-  const getPath = (coords) => {
-    return coords
-      .map((ring) =>
-        ring
-          .map(([lng, lat], i) => {
-            const [x, y] = project([lng, lat]);
-            return `${i === 0 ? "M" : "L"}${x},${y}`;
-          })
-          .join(" ") + " Z"
-      )
-      .join(" ");
-  };
+    // Add The Defense Hub Marker
+    const hubIcon = L.divIcon({
+      className: 'hub-marker',
+      html: `<div class="hub-core"></div><div class="hub-ring"></div>`,
+      iconSize: [40, 40],
+      iconAnchor: [20, 20]
+    });
+    L.marker(HUB_COORDS, { icon: hubIcon }).addTo(markersRef.current);
 
-  // 🔥 CURVED LINE
-  const createCurve = (x1, y1, x2, y2) => {
-    const dx = x2 - x1;
-    const dy = y2 - y1;
+    // Filter to latest threats or active packets
+    const active = packets.slice(0, 8);
 
-    const curve = 0.3;
+    active.forEach((p, i) => {
+      const source = COUNTRY_COORDS[p.country] || [20 + (i * 5), -80 + (i * 20)];
+      const type = p.type || 'normal';
+      const color = type === 'alert' ? '#ef4444' : type === 'suspicious' ? '#facc15' : '#00ffc3';
+      
+      // 1. Draw The Attack/Traffic Line (Arc)
+      // Using a simple curved line logic (midpoint offset)
+      const latlngs = [
+          source,
+          [(source[0] + HUB_COORDS[0]) / 2 + 5, (source[1] + HUB_COORDS[1]) / 2 + 5], // Midpoint curve
+          HUB_COORDS
+      ];
 
-    const cx = x1 + dx / 2;
-    const cy = y1 + dy / 2 - Math.abs(dx) * curve;
+      L.polyline(latlngs, {
+        color: color,
+        weight: 1.5,
+        opacity: 0.3,
+        dashArray: '5, 10',
+        lineCap: 'round',
+        className: 'vector-line'
+      }).addTo(vectorsRef.current);
 
-    return `M${x1},${y1} Q${cx},${cy} ${x2},${y2}`;
-  };
+      // 2. The Moving Ingress Particle
+      const particleIcon = L.divIcon({
+        className: 'ingress-particle',
+        html: `<div class="particle-head" style="background: ${color}; box-shadow: 0 0 10px ${color}"></div>`,
+        iconSize: [10, 10],
+      });
+
+      // Special Animated Layer for the particle flow
+      // (For now, we pulse the source to indicate connection)
+      const srcIcon = L.divIcon({
+        className: 'source-marker',
+        html: `<div class="source-dot" style="background: ${color}"></div><div class="source-pulse" style="border-color: ${color}"></div>`,
+        iconSize: [20, 20]
+      });
+      L.marker(source, { icon: srcIcon }).addTo(markersRef.current);
+    });
+  }, [packets]);
 
   return (
-    <div className="card span-8">
-      <h3>Global Threat Map</h3>
+    <div className="map-view-container" style={{ position: 'relative', width: '100%', height: '340px', background: 'var(--bg)', border: '1px solid var(--card-border)', borderRadius: '16px', overflow: 'hidden' }}>
+      {/* TACTICAL OVERLAYS */}
+      <div style={{ position: 'absolute', top: 20, right: 20, zIndex: 10, display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div className="card" style={{ padding: '10px 15px', background: 'var(--card)', border: '1px solid var(--card-border)', borderRadius: 10 }}>
+           <div style={{ fontSize: 9, fontWeight: 900, color: 'var(--cyan)', textTransform: 'uppercase', marginBottom: 4 }}>Ingress Streams</div>
+           <div style={{ display: 'flex', alignItems: 'baseline', gap: 5 }}>
+              <span style={{ fontSize: 18, fontWeight: 900, color: 'var(--text-main)' }}>{packets.length}</span>
+              <span style={{ fontSize: 9, color: 'var(--text-muted)' }}>ACTIVE</span>
+           </div>
+        </div>
+        <div className="card" style={{ padding: '10px 15px', background: 'var(--card)', border: '1px solid var(--s-alert)', borderRadius: 10 }}>
+           <div style={{ fontSize: 9, fontWeight: 900, color: 'var(--s-alert)', textTransform: 'uppercase', marginBottom: 4 }}>Global Severity</div>
+           <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-main)' }}>{packets.some(p => p.type === 'alert') ? 'CRITICAL' : 'STABLE'}</div>
+        </div>
+      </div>
 
-      <svg viewBox="0 0 800 350" className="map-svg">
+      <div className="grid-overlay" />
+      <div className="scan-line" />
 
-        {/* 🌍 COUNTRIES */}
-        {world.features?.map((f, i) => {
-          const { type, coordinates } = f.geometry;
+      {/* LEAFLET CONTAINER */}
+      <div ref={containerRef} style={{ width: '100%', height: '100%', position: 'absolute', top: 0, left: 0 }} />
 
-          let d = "";
+      <style>{`
+        .grid-overlay {
+          position: absolute; inset: 0;
+          background-image: linear-gradient(rgba(0, 255, 195, 0.02) 1px, transparent 1px), linear-gradient(90deg, rgba(0, 255, 195, 0.02) 1px, transparent 1px);
+          background-size: 20px 20px; z-index: 1; pointer-events: none;
+        }
 
-          try {
-            if (type === "Polygon") {
-              d = getPath(coordinates);
-            } else if (type === "MultiPolygon") {
-              d = coordinates.map((poly) => getPath(poly)).join(" ");
-            }
-          } catch {
-            return null;
-          }
+        .scan-line {
+          position: absolute; top:0; left:0; width:100%; height:100%;
+          background: linear-gradient(to bottom, transparent, rgba(0, 255, 195, 0.04), transparent);
+          background-size: 100% 200%;
+          animation: scanLine 10s linear infinite;
+          z-index: 2; pointer-events: none;
+        }
 
-          return <path key={i} d={d} className="country" />;
-        })}
+        @keyframes scanLine { 0% { background-position: 0 0%; } 100% { background-position: 0 100%; } }
 
-        {/* 🔥 CONNECTIONS */}
-        {connections.map((c) => {
-          const [x1, y1] = project([c.from.lng, c.from.lat]);
-          const [x2, y2] = project([c.to.lng, c.to.lat]);
+        /* VECTORS */
+        .vector-line {
+            stroke-dasharray: 10;
+            animation: dashFlow 15s linear infinite;
+        }
+        @keyframes dashFlow { from { stroke-dashoffset: 200; } to { stroke-dashoffset: 0; } }
 
-          return (
-            <g key={c.id}>
+        /* HUB MARKER */
+        .hub-marker { display:flex; align-items:center; justify-content:center; }
+        .hub-core { width:10px; height:10px; background:var(--cyan); border-radius:50%; box-shadow:0 0 15px var(--cyan); z-index:2; }
+        .hub-ring { position:absolute; width:100%; height:100%; border:2px dashed var(--cyan); border-radius:50%; animation: rotateHub 10s linear infinite; opacity: 0.4; }
+        @keyframes rotateHub { from { transform:rotate(0deg); } to { transform:rotate(360deg); } }
 
-              {/* CURVED PATH */}
-              <path
-                id={`path-${c.id}`}
-                d={createCurve(x1, y1, x2, y2)}
-                className={`attack-path ${c.type}`}
-              />
-
-              {/* MOVING DOT */}
-              <circle r="3" className={`moving-dot ${c.type}`}>
-                <animateMotion dur="2s" repeatCount="indefinite">
-                  <mpath href={`#path-${c.id}`} />
-                </animateMotion>
-              </circle>
-
-              {/* SOURCE */}
-              <circle cx={x1} cy={y1} r="4" className={`pulse ${c.type}`} />
-
-              {/* DEST */}
-              <circle cx={x2} cy={y2} r="5" className={`pulse ${c.type}`} />
-
-            </g>
-          );
-        })}
-
-      </svg>
+        /* SOURCE MARKER */
+        .source-dot { width:6px; height:6px; border-radius:50%; }
+        .source-pulse { position:absolute; width:100%; height:100%; border:1px solid; border-radius:50%; animation: srcPulse 2s ease-out infinite; }
+        @keyframes srcPulse { 0% { transform:scale(0.2); opacity:1; } 100% { transform:scale(3); opacity:0; } }
+      `}</style>
     </div>
   );
 }

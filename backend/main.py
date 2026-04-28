@@ -8,23 +8,18 @@ from repository import insert_packet, insert_traffic_log, insert_alert
 from db import getDb
 import time
 import random 
-from threading import  Semaphore
-from api import packets, running
-import api
+from threading import Semaphore
+import state
+import state_bridge
 ai_limit = Semaphore(5)
 
-
 def run_ai(packet, packet_id, thread_gen_id):
-    from api import running, generation_id
-
-    # ❌ STOP if paused
-    if not running:
+    if not state_bridge.get_running():
         return
 
     ai_verdict, ai_confidence = analyze_packet(packet)
 
-    # ❌ STOP if cleared OR paused
-    if not running or thread_gen_id != api.generation_id:
+    if not state_bridge.get_running() or thread_gen_id != state.generation_id:
         return
 
     conn = getDb()
@@ -34,7 +29,7 @@ def run_ai(packet, packet_id, thread_gen_id):
     if not exists:
         cursor.close()
         conn.close()
-        return  # ❌ STOP — packet was cleared
+        return  
 
     cursor.execute("""
         UPDATE traffic_log
@@ -55,13 +50,21 @@ def run_ai(packet, packet_id, thread_gen_id):
     cursor.close()
     conn.close()
 
-# ==========================
-# 🔥 DETECTION PIPELINE
-# ==========================
-def detection_pipeline():
-    packet = capture_packet()
-    current_gen = api.generation_id
 
+def detection_pipeline():
+    from sniffer import push_mock_packet
+    packet = capture_packet()
+    
+    if packet is None:
+        # Fallback to simulation if no real packets are captured
+        push_mock_packet()
+        packet = capture_packet()
+    
+    if packet is None:
+        return None # Should not happen now
+    
+    
+    current_gen = state.generation_id
 
     ai_verdict = "NORMAL"
     ai_confidence = 50
@@ -76,11 +79,15 @@ def detection_pipeline():
 
     if final_verdict == "SUSPICIOUS":
         insert_alert(log_id, packet)
-    if random.random() < 0.3:   # 30% packets go to AI
-        threading.Thread(target=run_ai, args=(packet, packet_id)).start()
-
     
-    threading.Thread(target=run_ai, args=(packet, packet_id)).start()
+    if random.random() < 0.3:   
+        if ai_limit.acquire(blocking=False):
+            def task():
+                try:
+                    run_ai(packet, packet_id, current_gen)
+                finally:
+                    ai_limit.release()
+            threading.Thread(target=task).start()
 
     return {
         "packet": packet,
@@ -88,14 +95,3 @@ def detection_pipeline():
         "threat_score": threat_score,
         "severity": severity
     }
-
-def auto_generate():
-    while True:
-        detection_pipeline()
-        time.sleep(0.1)
-
-
-if __name__ == "__main__":
-    if running:
-        threading.Thread(target=run_ai, args=(packets, packets)).start()
-    app.run(debug=True, use_reloader=False)
